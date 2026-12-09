@@ -13,13 +13,13 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@v7
 
-      - name: Use Xcode 26.3 (26.6 SPM resolution crash workaround)
+      - name: Use Xcode 26.3 (matches upstream release job; macOS 26 SPM model-sync crash)
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app
 
       - name: Set up Flutter
