@@ -78,7 +78,9 @@ jobs:
           fi
           mkdir -p Payload
           cp -R "$APP" Payload/
-          (cd Payload && zip -rYq ../free-people-chat-1.0.3.ipa .)
+          # ditto is the Apple-recommended IPA packager (preserves resource
+          # forks + symlinks); plain macOS `zip` lacks the -Y flag.
+          ditto -c -k --sequesterRsrc --keepParent Payload free-people-chat-1.0.3.ipa
           ls -lh free-people-chat-1.0.3.ipa
           echo "--- ipa listing (first 25 entries) ---"
           unzip -l free-people-chat-1.0.3.ipa | head -25
