@@ -19,6 +19,9 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
+      - name: Use Xcode 26.3 (26.6 SPM resolution crash workaround)
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
