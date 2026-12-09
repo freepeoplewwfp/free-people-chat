@@ -19,7 +19,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
-      - name: Use Xcode 26.3 (matches upstream release job; macOS 26 SPM model-sync crash)
+      - name: Use Xcode 26.3 (matches upstream release job)
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app
 
       - name: Set up Flutter
@@ -31,13 +31,29 @@ jobs:
       - name: Flutter doctor
         run: flutter doctor -v
 
+      - name: Flutter clean (fresh state, matches upstream)
+        run: flutter clean
+
       - name: Pub get
         run: flutter pub get
 
+      # Generates the workspace + ephemeral SPM package + Pods. Its internal
+      # xcodebuild SPM auto-resolution can hit the Xcode model-sync crash, so
+      # tolerate it: the generated artifacts are still produced.
       - name: Flutter build iOS (config only, no codesign)
         run: flutter build ios --config-only --no-codesign --release
+        continue-on-error: true
 
-      - name: Xcode build (unsigned, iphoneos)
+      # Pre-resolve SPM via the robust xcodebuild path so the build can use
+      # an already-resolved state and skip the crashing auto-resolve.
+      - name: Pre-resolve Swift packages
+        run: |
+          cd ios
+          xcodebuild -resolvePackageDependencies \
+            -workspace Runner.xcworkspace \
+            -scheme Runner || true
+
+      - name: Xcode build (unsigned, no auto package resolution)
         run: |
           xcodebuild \
             -workspace ios/Runner.xcworkspace \
@@ -48,6 +64,7 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="-" \
+            disableAutomaticPackageResolution=YES \
             build
 
       - name: Package IPA
