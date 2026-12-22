@@ -29,6 +29,7 @@ import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_locals.dart';
 import 'package:fluffychat/utils/ogg_opus_remuxer.dart';
 import 'package:fluffychat/utils/other_party_can_receive.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
+import 'package:fluffychat/utils/shop_api.dart';
 import 'package:fluffychat/utils/show_scaffold_dialog.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_text_input_dialog.dart';
@@ -580,6 +581,46 @@ class ChatController extends State<ChatPageWithRoom>
     if (!mounted) return;
     setReadMarker();
     setState(() {});
+    _maybeHandleCatalogTrigger();
+  }
+
+  /// Stufe 2 „Shop im Chat": wenn jemand „Katalog“ bzw. „/katalog“ in den Raum
+  /// schreibt, postet die App (als Bot des Händlers) den aktuellen Katalog als
+  /// Markdown-Nachricht. Pro Event nur einmal (Dedupe über Event-ID).
+  final Set<String> _handledCatalogEvents = <String>{};
+
+  void _maybeHandleCatalogTrigger() {
+    final firstEvent = timeline?.events.firstOrNull;
+    if (firstEvent == null) return;
+    // Nur serverbestätigte Events (optimistic SENDING überspringen).
+    if (!firstEvent.status.isSent) return;
+    if (_handledCatalogEvents.contains(firstEvent.eventId)) return;
+    if (!ShopApi.isCatalogTrigger(firstEvent.body)) return;
+    _handledCatalogEvents.add(firstEvent.eventId);
+    _sendCatalog();
+  }
+
+  Future<void> _sendCatalog() async {
+    final room = this.room;
+    final me = Matrix.of(context).client.userID;
+    final candidates = <String>[
+      ?me,
+      ...room.creatorUserIds,
+    ];
+    final seller = await ShopApi.resolveRoomShop(candidateUserIds: candidates);
+    final products = await ShopApi.getProducts(seller.slug);
+    if (!mounted) return;
+    final markdown = ShopApi.buildCatalogMarkdown(
+      slug: seller.slug,
+      shopName: seller.shopName,
+      products: products,
+    );
+    // ignore: unawaited_futures
+    room.sendTextEvent(
+      markdown,
+      parseCommands: false,
+      parseMarkdown: true,
+    );
   }
 
   Future<void>? loadTimelineFuture;

@@ -7,6 +7,7 @@ import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/utils/date_time_extension.dart';
 import 'package:fluffychat/utils/fluffy_share.dart';
+import 'package:fluffychat/utils/shop_api.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/adaptive_dialog_action.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_text_input_dialog.dart';
 import 'package:fluffychat/widgets/avatar.dart';
@@ -194,6 +195,7 @@ class UserDialog extends StatelessWidget {
                     ),
                   ),
                 ),
+              _UserShopBadge(userId: profile.userId),
               Row(
                 mainAxisAlignment: .spaceBetween,
                 spacing: 4,
@@ -273,4 +275,95 @@ class UserDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Stufe 1 „Shop im Chat": zeigt im Profil-Dialog ein Shop-Badge + Button
+/// „Besuch meinen Laden“, wenn der User ein registrierter Händler ist
+/// (Seller-Slug = Matrix-User-localpart).
+class _UserShopBadge extends StatelessWidget {
+  final String userId;
+
+  const _UserShopBadge({required this.userId});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<ShopSeller>>(
+      future: ShopApi.getSellers(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const SizedBox.shrink();
+        final localpart = _localpart(userId);
+        ShopSeller? seller;
+        for (final s in snapshot.data!) {
+          if (s.slug == localpart && s.productCount > 0) {
+            seller = s;
+            break;
+          }
+        }
+        if (seller == null) return const SizedBox.shrink();
+        return _ShopBadgeBody(seller: seller);
+      },
+    );
+  }
+}
+
+class _ShopBadgeBody extends StatelessWidget {
+  final ShopSeller seller;
+
+  const _ShopBadgeBody({required this.seller});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: .min,
+      crossAxisAlignment: .stretch,
+      children: [
+        Row(
+          mainAxisSize: .min,
+          children: [
+            Icon(Icons.storefront,
+                size: 16, color: theme.colorScheme.primary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                seller.shopName,
+                maxLines: 1,
+                overflow: .ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        AdaptiveDialogInkWell(
+          onTap: () {
+            UrlLauncher(
+              context,
+              ShopApi.shopWebUrl(seller.slug),
+            ).launchUrl();
+          },
+          child: Row(
+            mainAxisSize: .min,
+            children: [
+              Icon(Icons.open_in_new_outlined,
+                  size: 18, color: theme.colorScheme.secondary),
+              const SizedBox(width: 6),
+              Text(
+                'Besuch meinen Laden',
+                style: TextStyle(color: theme.colorScheme.secondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _localpart(String userId) {
+  if (!userId.startsWith('@')) return userId;
+  final colon = userId.indexOf(':');
+  if (colon < 1) return userId;
+  return userId.substring(1, colon);
 }
