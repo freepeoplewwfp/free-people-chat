@@ -219,6 +219,16 @@ class SettingsView extends StatelessWidget {
                   : null,
             ),
             ListTile(
+              leading: const Icon(Icons.qr_code_scanner_outlined),
+              title: const Text('Gerät verbinden'),
+              subtitle: const Text('Web-Sitzung mit der App verbinden'),
+              onTap: () => context.go('/rooms/settings/connect-device'),
+              tileColor:
+                  activeRoute.startsWith('/rooms/settings/connect-device')
+                      ? theme.colorScheme.surfaceContainerHigh
+                      : null,
+            ),
+            ListTile(
               leading: const Icon(Icons.forum_outlined),
               title: Text(L10n.of(context).chat),
               onTap: () => context.go('/rooms/settings/chat'),

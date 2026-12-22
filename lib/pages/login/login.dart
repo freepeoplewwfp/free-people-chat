@@ -12,6 +12,7 @@ import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.
 import 'package:fluffychat/widgets/adaptive_dialogs/show_text_input_dialog.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:fluffychat/widgets/matrix.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -88,6 +89,8 @@ class LoginController extends State<Login> {
         password: passwordController.text,
         initialDeviceDisplayName: PlatformInfos.appDisplayName,
       );
+      const FlutterSecureStorage()
+          .write(key: 'matrixPassword', value: passwordController.text);
       if (mounted) {
         context.go('/backup');
       }
@@ -205,6 +208,10 @@ class LoginController extends State<Login> {
       final userId = data['user_id'] as String;
       final username = userId.split(':').first.replaceFirst('@', '');
       final password = data['password'] as String;
+      // Speichere das Aktivierungs-Passwort: es ist der Identitäts-Beweis für
+      // „Gerät verbindet" (Weg B). Ohne es antwortet das Pair-Backend 401.
+      await const FlutterSecureStorage()
+          .write(key: 'matrixPassword', value: password);
 
       final client = await matrix.getLoginClient();
       client.homeserver = homeserver;
