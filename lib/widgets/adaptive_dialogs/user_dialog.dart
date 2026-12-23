@@ -279,7 +279,7 @@ class UserDialog extends StatelessWidget {
 
 /// Stufe 1 „Shop im Chat": zeigt im Profil-Dialog ein Shop-Badge + Button
 /// „Besuch meinen Laden“, wenn der User ein registrierter Händler ist
-/// (Seller-Slug = Matrix-User-localpart).
+/// (Match über die Matrix-Identität im Backend: sellers.matrix_user_id).
 class _UserShopBadge extends StatelessWidget {
   final String userId;
 
@@ -287,19 +287,13 @@ class _UserShopBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<ShopSeller>>(
-      future: ShopApi.getSellers(),
+    return FutureBuilder<ShopSeller?>(
+      future: ShopApi.resolveUserShop(userId),
       builder: (context, snapshot) {
-        if (!snapshot.hasData) return const SizedBox.shrink();
-        final localpart = _localpart(userId);
-        ShopSeller? seller;
-        for (final s in snapshot.data!) {
-          if (s.slug == localpart && s.productCount > 0) {
-            seller = s;
-            break;
-          }
+        final seller = snapshot.data;
+        if (seller == null || seller.productCount <= 0) {
+          return const SizedBox.shrink();
         }
-        if (seller == null) return const SizedBox.shrink();
         return _ShopBadgeBody(seller: seller);
       },
     );
@@ -361,9 +355,3 @@ class _ShopBadgeBody extends StatelessWidget {
   }
 }
 
-String _localpart(String userId) {
-  if (!userId.startsWith('@')) return userId;
-  final colon = userId.indexOf(':');
-  if (colon < 1) return userId;
-  return userId.substring(1, colon);
-}

@@ -56,12 +56,46 @@ class ShopApi {
     return b == trigger || b == '/$trigger';
   }
 
-  /// Ermittelt, welcher Shop zum Raum gehört (Händler = Seller-Slug =
-  /// Matrix-User-localpart). Kandidaten: aktueller User + Room-Creator. Bei
-  /// Treffer mit Artikeln gewinnen wir dessen Slug, sonst der Default.
+  /// Erkennt den Shop eines Users über seine **Matrix-Identität** — das
+  /// Backend matcht `sellers.matrix_user_id` (Weg über den Seller-
+  /// Onboarding-Link „Shop mit Identität verbinden"). Null = kein
+  /// registrierter Händler (oder Slug nicht auflösbar).
+  static Future<ShopSeller?> resolveUserShop(String matrixUserId) async {
+    if (matrixUserId.isEmpty || !matrixUserId.startsWith('@')) return null;
+    try {
+      final res = await http.get(
+        Uri.parse(
+          '$baseUrl/api/shop-resolve?m=${Uri.encodeComponent(matrixUserId)}',
+        ),
+      );
+      if (res.statusCode != 200) return null;
+      final d = jsonDecode(res.body);
+      if (d is! Map || d['isSeller'] != true) return null;
+      final slug = d['slug']?.toString() ?? '';
+      if (slug.isEmpty) return null;
+      return ShopSeller(
+        slug: slug,
+        shopName: d['shop_name']?.toString() ?? 'WWFP',
+        city: d['city']?.toString(),
+        productCount: (d['productCount'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Ermittelt, welcher Shop zum Raum gehört: Kandidaten (aktueller User +
+  /// Room-Creator) werden primär über ihre **Matrix-Identität** gegen das
+  /// Backend gematcht (`/api/shop-resolve`); ohne Treffer gilt der Default
+  /// (WWFP-Hauptshop).
   static Future<ShopSeller> resolveRoomShop({
     required List<String> candidateUserIds,
   }) async {
+    for (final id in candidateUserIds) {
+      if (id.isEmpty) continue;
+      final seller = await resolveUserShop(id);
+      if (seller != null && seller.productCount > 0) return seller;
+    }
     final sellers = await getSellers();
     for (final id in candidateUserIds) {
       final localpart = _localpart(id);
