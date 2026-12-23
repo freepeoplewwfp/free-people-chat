@@ -18,13 +18,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart';
 
+import '../../pages/shop/my_shop_page.dart';
 import '../../utils/url_launcher.dart';
 import '../future_loading_dialog.dart';
 import '../hover_builder.dart';
 import '../matrix.dart';
 import '../mxc_image_viewer.dart';
-
-// ignore: unused_import
 
 class UserDialog extends StatelessWidget {
   static Future<void> show({
@@ -196,6 +195,18 @@ class UserDialog extends StatelessWidget {
                   ),
                 ),
               _UserShopBadge(userId: profile.userId),
+              if (client.userID == profile.userId)
+                AdaptiveDialogInkWell(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MyShopPage(),
+                    ),
+                  ),
+                  child: Text(
+                    'Mein Shop verwalten',
+                    style: TextStyle(color: theme.colorScheme.secondary),
+                  ),
+                ),
               Row(
                 mainAxisAlignment: .spaceBetween,
                 spacing: 4,

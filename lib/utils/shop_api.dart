@@ -56,9 +56,21 @@ class ShopApi {
     return b == trigger || b == '/$trigger';
   }
 
-  /// Stufe 2: eigener Shop des sendenden Users (Matrix-Access-Token gegen
-  /// `/api/shop/me`). Liefert nur freigegebene Artikel (status approved).
-  static Future<List<ShopProduct>> getMyProducts(String matrixToken) async {
+  /// Stufe 2: eigene freigegebene Artikel (status approved) — das ist die
+  /// Postbare-Menge für `/shop post` in Chats. Ungeprüfte Artikel werden
+  /// nicht in Chats geboten.
+  static Future<List<ShopProduct>> getMyProducts(String matrixToken) async =>
+      (await getMyShop(matrixToken))
+          .where((p) =>
+              (p.status == 'approved' || p.status == null) &&
+              p.isActive &&
+              !p.isSoldOut)
+          .toList();
+
+  /// Alle Artikel des eigenen Shops (auch pending/rejected) — für die
+  /// Verkäufer-Verwaltungsansicht. Ohne Aktivitätsfilter: pending-Artikel
+  /// sind im Backend inactive, müssen in der Verwaltung aber sichtbar sein.
+  static Future<List<ShopProduct>> getMyShop(String matrixToken) async {
     if (matrixToken.isEmpty) return const [];
     try {
       final res = await http.get(
@@ -71,11 +83,55 @@ class ShopApi {
       final products = (d['seller']['products'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(ShopProduct.fromJson)
-          .where((p) => p.isActive && !p.isSoldOut)
           .toList();
       return products;
     } catch (_) {
       return const [];
+    }
+  }
+
+  /// Neue Artikel einreichen (Status startet pending; max. 5 Bilder à 2 MB
+  /// enforced das Backend). dataURL-Strings in `images` erwartet.
+  static Future<bool> createProduct(
+    String matrixToken,
+    Map<String, dynamic> body,
+  ) async {
+    if (matrixToken.isEmpty) return false;
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/api/shop/me/products'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $matrixToken',
+        },
+        body: jsonEncode(body),
+      );
+      return res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Artikel bearbeiten — Inhalts-Änderungen setzt das Backend wieder auf
+  /// pending (Review-Zwang).
+  static Future<bool> updateProduct(
+    String matrixToken,
+    String productId,
+    Map<String, dynamic> body,
+  ) async {
+    if (matrixToken.isEmpty || productId.isEmpty) return false;
+    try {
+      final res = await http.patch(
+        Uri.parse('$baseUrl/api/shop/me/products/$productId'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $matrixToken',
+        },
+        body: jsonEncode(body),
+      );
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -237,6 +293,7 @@ class ShopProduct {
   final bool isSoldOut;
   final String? image;
   final String? category;
+  final String? status;
 
   const ShopProduct({
     required this.id,
@@ -248,6 +305,7 @@ class ShopProduct {
     required this.isSoldOut,
     this.image,
     this.category,
+    this.status,
   });
 
   factory ShopProduct.fromJson(Map<String, dynamic> j) => ShopProduct(
@@ -260,6 +318,7 @@ class ShopProduct {
         isSoldOut: j['sold_out'] == true,
         image: _firstImageUrl(j),
         category: j['category']?.toString(),
+        status: j['status']?.toString(),
       );
 
   /// Nimmt das erste Bild (Liste oder Einzel-URL) und macht daraus eine
