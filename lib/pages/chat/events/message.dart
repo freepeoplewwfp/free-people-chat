@@ -27,6 +27,7 @@ import '../sticker_picker_dialog.dart';
 import 'message_content.dart';
 import 'message_reactions.dart';
 import 'reply_content.dart';
+import 'shop_product_card.dart';
 import 'state_message.dart';
 import 'swipe_to_reply.dart';
 
@@ -527,16 +528,32 @@ class Message extends StatelessWidget {
                                                   );
                                                 },
                                               ),
-                                            MessageContent(
-                                              displayEvent,
-                                              textColor: textColor,
-                                              linkColor: linkColor,
-                                              onInfoTab: onInfoTab,
-                                              borderRadius: borderRadius,
-                                              timeline: timeline,
-                                              selected: selected,
-                                              bigEmojis: bigEmojis,
-                                            ),
+                                            // Stufe 2: Nachrichten mit
+                                            // m.com.wwfp.shop_product-Payload
+                                            // als Produktkarte rendern
+                                            // (statt Fallback-Text).
+                                            if (displayEvent
+                                                .content
+                                                .tryGetMap<String, Object?>(
+                                                  'm.com.wwfp.shop_product',
+                                                )
+                                                ?.isNotEmpty ??
+                                                false)
+                                              ShopProductCard(
+                                                event: displayEvent,
+                                                onSelect: onSelect,
+                                              )
+                                            else
+                                              MessageContent(
+                                                displayEvent,
+                                                textColor: textColor,
+                                                linkColor: linkColor,
+                                                onInfoTab: onInfoTab,
+                                                borderRadius: borderRadius,
+                                                timeline: timeline,
+                                                selected: selected,
+                                                bigEmojis: bigEmojis,
+                                              ),
                                           ],
                                         ),
                                       ),

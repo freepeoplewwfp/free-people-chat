@@ -56,6 +56,54 @@ class ShopApi {
     return b == trigger || b == '/$trigger';
   }
 
+  /// Stufe 2: eigener Shop des sendenden Users (Matrix-Access-Token gegen
+  /// `/api/shop/me`). Liefert nur freigegebene Artikel (status approved).
+  static Future<List<ShopProduct>> getMyProducts(String matrixToken) async {
+    if (matrixToken.isEmpty) return const [];
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/api/shop/me'),
+        headers: {'Authorization': 'Bearer $matrixToken'},
+      );
+      if (res.statusCode != 200) return const [];
+      final d = jsonDecode(res.body);
+      if (d is! Map || d['seller'] is! Map) return const [];
+      final products = (d['seller']['products'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(ShopProduct.fromJson)
+          .where((p) => p.isActive && !p.isSoldOut)
+          .toList();
+      return products;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Legt eine Anfrage/Bestellung in der Shop-DB an (Käufer = Matrix-Identität).
+  static Future<bool> placeOrder(
+    String matrixToken,
+    String productId, {
+    String? note,
+  }) async {
+    if (matrixToken.isEmpty || productId.isEmpty) return false;
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/api/shop/order'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $matrixToken',
+        },
+        body: jsonEncode({
+          'product_id': productId,
+          'note': ?note,
+        }),
+      );
+      return res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Erkennt den Shop eines Users über seine **Matrix-Identität** — das
   /// Backend matcht `sellers.matrix_user_id` (Weg über den Seller-
   /// Onboarding-Link „Shop mit Identität verbinden"). Null = kein
@@ -187,6 +235,8 @@ class ShopProduct {
   final String currency;
   final bool isActive;
   final bool isSoldOut;
+  final String? image;
+  final String? category;
 
   const ShopProduct({
     required this.id,
@@ -196,6 +246,8 @@ class ShopProduct {
     required this.currency,
     required this.isActive,
     required this.isSoldOut,
+    this.image,
+    this.category,
   });
 
   factory ShopProduct.fromJson(Map<String, dynamic> j) => ShopProduct(
@@ -204,7 +256,66 @@ class ShopProduct {
         description: j['description']?.toString() ?? '',
         priceCents: (j['price_cents'] as num?)?.toInt() ?? 0,
         currency: j['currency']?.toString() ?? 'EUR',
-        isActive: j['active'] != false,
+        isActive: j['active'] != false && j['isActive'] != false,
         isSoldOut: j['sold_out'] == true,
+        image: _firstImageUrl(j),
+        category: j['category']?.toString(),
       );
+
+  /// Nimmt das erste Bild (Liste oder Einzel-URL) und macht daraus eine
+  /// absolute URL (Backend liefert oft relative `/uploads/<seller>/<file>`-Pfade).
+  static String? _firstImageUrl(Map<String, dynamic> j) {
+    String? f;
+    final list = j['images'];
+    if (list is List && list.isNotEmpty) f = list.first?.toString();
+    f ??= j['image']?.toString();
+    if (f == null || f.isEmpty) return null;
+    if (f.startsWith('http')) return f;
+    return f.startsWith('/')
+        ? '${ShopApi.baseUrl}$f'
+        : '${ShopApi.baseUrl}/uploads/$f';
+  }
+
+  Map<String, dynamic> toEventPayload() => {
+        'product_id': id,
+        'title': title,
+        'description': description,
+        'price_cents': priceCents,
+        'currency': currency,
+        if (image != null) 'image': image,
+        if (category != null) 'category': category,
+      };
+}
+
+/// Stufe 2 „Produktkarten im Chat“: ein Verkäufer kann einen Artikel als
+/// Karte in den Raum posten (Custom-Event-Feld **plus** m.text-Fallback,
+/// damit andere Clients immer etwas Sinnvolles sehen). „Anfragen“ öffnet
+/// eine Nachricht an den Verkäufer + legt eine order in der Shop-DB an.
+class ProductCard {
+  /// Custom-Event-Schlüssel im Message-Content (m.text bleibt msgtype).
+  static const eventKey = 'm.com.wwfp.shop_product';
+
+  static Map<String, dynamic> contentFor(
+    ShopProduct p, {
+    required String shopName,
+    required String senderMxid,
+  }) {
+    final cardUrl = 'https://chat.wwfp.global/shop-card/'
+        '${Uri.encodeComponent(senderMxid)}';
+    return {
+      'msgtype': 'm.text',
+      'body':
+          '🛍️ $shopName — ${p.title} — ${ShopApi.formatPrice(p.priceCents, p.currency)}\n'
+          'Im Chat anfragen oder laden besuchen: $cardUrl',
+      ProductCard.eventKey: p.toEventPayload(),
+      'shop_name': shopName,
+      'card_url': cardUrl,
+    };
+  }
+
+  static String? dataFromEvent(dynamic content) {
+    if (content is! Map) return null;
+    final d = content[eventKey];
+    return d is Map && d['title'] != null ? d['title'].toString() : null;
+  }
 }

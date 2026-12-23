@@ -623,6 +623,43 @@ class ChatController extends State<ChatPageWithRoom>
     );
   }
 
+  /// Stufe 2: sendet den [index]-ten freigegebenen Artikel des eigenen
+  /// Shops als Produktkarte in den aktuellen Raum. Rückgabe: gesendet?
+  Future<bool> _sendShopProduct({required int index}) async {
+    if (index < 1) return false;
+    final client = Matrix.of(context).client;
+    final products = await ShopApi.getMyProducts(client.accessToken ?? '');
+    if (!mounted) return false;
+    if (products.isEmpty) {
+      // ignore: unawaited_futures
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Kein Shop oder keine freigegebenen Artikel.')),
+      );
+      return false;
+    }
+    if (index > products.length) {
+      // ignore: unawaited_futures
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Artikel $index existiert nicht — du hast ${products.length} Artikel (1–${products.length}).',
+          ),
+        ),
+      );
+      return false;
+    }
+    final product = products[index - 1];
+    final me = client.userID ?? '';
+    final sellerShop = await ShopApi.resolveUserShop(me);
+    final shopName = sellerShop?.shopName ?? 'WWFP';
+    if (!mounted) return false;
+    // ignore: unawaited_futures
+    room.sendEvent(
+      ProductCard.contentFor(product, shopName: shopName, senderMxid: me),
+    );
+    return true;
+  }
+
   Future<void>? loadTimelineFuture;
 
   Future<void> _getTimeline({String? eventContextId}) async {
@@ -800,6 +837,32 @@ class ChatController extends State<ChatPageWithRoom>
     _storeInputTimeoutTimer?.cancel();
     final prefs = Matrix.of(context).store;
     prefs.remove('draft_$roomId');
+
+    // Stufe 2 „Shop im Chat": /shop post [Nummer] — Artikel des eigenen
+    // Shops als Produktkarte in den Raum senden (Custom-Event + m.text-
+    // Fallback). Interception vor allen anderen Commands.
+    final shopPostMatch =
+        RegExp(r'^/shop +post +(\d+)$', caseSensitive: false)
+            .firstMatch(sendController.text.trim());
+    if (shopPostMatch != null) {
+      final sent = await _sendShopProduct(
+        index: int.tryParse(shopPostMatch.group(1)!) ?? 0,
+      );
+      if (sent) {
+        sendController.value = TextEditingValue(
+          text: pendingText,
+          selection: const TextSelection.collapsed(offset: 0),
+        );
+        setState(() {
+          sendController.text = pendingText;
+          replyEvent = null;
+          editEvent = null;
+          pendingText = '';
+        });
+      }
+      return;
+    }
+
     var parseCommands = true;
 
     final commandMatch = RegExp(r'^\/(\w+)').firstMatch(sendController.text);
